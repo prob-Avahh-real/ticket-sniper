@@ -62,6 +62,14 @@ class DamaiAdapter(PlatformAdapter):
             "100": "NOT_ON_SALE",
             "303": "NOT_ON_SALE",
         },
+        # DOM 文本信号兜底：JSON 无 buyBtnStatus 字段时按正文文案判定
+        #（2026-11-27 实测：下架/渠道关闭场次服务端收缩 JSON 字段，但正文保留提示文案）
+        "status_signal_map": {
+            "该渠道不支持购买": "NOT_ON_SALE",
+            "已下架": "NOT_ON_SALE",
+            "缺货登记": "SOLD_OUT",
+            "立即购票": "ON_SALE",
+        },
     }
 
     # ---- M1：采集（覆盖默认实现，JSON + DOM 双路）----
@@ -93,11 +101,15 @@ class DamaiAdapter(PlatformAdapter):
             body_text = await page.inner_text("body")
         except Exception:  # noqa: BLE001 正文取不到只影响选座信号，不阻断
             pass
-        return self.parse_snapshot(url, jsondata=jsondata, dom=dom, body_text=body_text)
+        # 404 检测：下架演出跳转 www.damai.cn/404（无 cookie 的新会话必现）
+        page_gone = "404" in page.url or "404" in await page.title()
+        return self.parse_snapshot(
+            url, jsondata=jsondata, dom=dom, body_text=body_text, page_gone=page_gone,
+        )
 
     def parse_snapshot(
         self, url: str, *, jsondata: dict | None = None,
-        dom: dict | None = None, body_text: str = "",
+        dom: dict | None = None, body_text: str = "", page_gone: bool = False,
     ) -> EventSnapshot:
         """大麦解析（纯函数，无浏览器依赖，可单测）。
 
@@ -116,19 +128,38 @@ class DamaiAdapter(PlatformAdapter):
         if title.endswith("- 大麦网"):
             title = title[: -len("- 大麦网")].strip()
 
-        # --- 状态：buyBtnStatus → status_map（配置驱动，未知 code 不猜） ---
+        # --- 状态：buyBtnStatus → status_map（配置驱动，未知 code 不猜）---
         status = "NOT_ON_SALE"
+        status_source = "default"
         status_map = self.selectors.get("buy_btn_status_map", {})
+        signal_map = self.selectors.get("status_signal_map", {})
         code = jsondata.get("buyBtnStatus") if jsondata else None
         btn_text = jsondata.get("buyBtnText") if jsondata else None
-        if jsondata is None:
+        if page_gone:
+            status = "NOT_FOUND"
+            status_source = "page_404"
+            warnings.append("页面 404（演出已下架或链接失效）")
+        elif jsondata is None:
             warnings.append("未提取到页面内嵌 JSON（页面异常或风控页）")
+            status_source = "dom_signal"
         elif code is None:
-            warnings.append("内嵌 JSON 无 buyBtnStatus 字段（页面结构变化？）")
+            warnings.append("内嵌 JSON 无 buyBtnStatus 字段（页面结构变化？），用 DOM 文本信号兜底")
+            status_source = "dom_signal"
         elif str(code) in status_map:
             status = status_map[str(code)]
+            status_source = f"buyBtnStatus={code}"
         else:
             warnings.append(f"未知 buyBtnStatus={code}（btnText={btn_text}），按 NOT_ON_SALE 处理")
+            status_source = f"buyBtnStatus={code}"
+
+        if status_source == "dom_signal":
+            for sig, st in signal_map.items():
+                if sig in body_text:
+                    status = st
+                    status_source = f"dom:{sig}"
+                    break
+            else:
+                warnings.append("正文无任何已知状态信号文案（可能改版），按 NOT_ON_SALE 处理")
 
         # --- 开售时间：sellStartTime(ms) → 平台时区 datetime ---
         onsale_ts = None
@@ -158,8 +189,10 @@ class DamaiAdapter(PlatformAdapter):
 
         raw = {
             "warnings": warnings,
+            "status_source": status_source,
             "buy_btn_status": code,
             "buy_btn_text": btn_text,
+            "page_gone": page_gone,
             "onsale_str": jsondata.get("sellStartTimeStr") if jsondata else None,
             "price_range": jsondata.get("priceRange") if jsondata else None,
             "perform_count": jsondata.get("performCount") if jsondata else None,

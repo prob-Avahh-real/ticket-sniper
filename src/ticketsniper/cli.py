@@ -69,7 +69,13 @@ def _cmd_demo(_args):
     sys.exit(run())
 
 
-_STATUS_CN = {"ON_SALE": "在售", "SOLD_OUT": "售罄", "PRESALE": "预售", "NOT_ON_SALE": "未开售"}
+_STATUS_CN = {
+    "ON_SALE": "在售",
+    "SOLD_OUT": "售罄",
+    "PRESALE": "预售",
+    "NOT_ON_SALE": "未开售",
+    "NOT_FOUND": "页面不存在/已下架",
+}
 
 
 def _snapshot_summary(snap) -> str:
@@ -78,9 +84,11 @@ def _snapshot_summary(snap) -> str:
         f"标题: {snap.title or '(空)'}",
         f"状态: {snap.status}（{_STATUS_CN.get(snap.status, '未知')}）",
     ]
+    r = snap.raw
+    if r.get("status_source"):
+        lines.append(f"状态依据: {r['status_source']}")
     if snap.onsale_time:
         lines.append(f"开售: {snap.onsale_time:%Y-%m-%d %H:%M} ({snap.onsale_time.tzinfo})")
-    r = snap.raw
     extras = []
     if r.get("price_range"):
         extras.append(f"价格: {r['price_range']}")
@@ -127,9 +135,8 @@ async def _observe(args) -> int:
         human_hook=cli_human_hook(args.no_prompt),
     ) as session:
         snap = await adapter.collect(session, args.url)
-        print("—— 浏览器步骤日志 ——")
-        print(session.dump_log())
-        print("—— 观察结果 ——")
+        print("—— 浏览器步骤日志 ——", file=sys.stderr)
+        print(session.dump_log(), file=sys.stderr)
     if args.json:
         import json
         from dataclasses import asdict

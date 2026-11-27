@@ -88,6 +88,40 @@ def test_no_json_visible_warning():
     assert any("未提取到页面内嵌 JSON" in w for w in snap.raw["warnings"])
 
 
+def test_json_without_buybtnstatus_uses_dom_signal():
+    # 2026-11-27 童漠男页真实模式：JSON 字段收缩无 buyBtnStatus，正文有「该渠道不支持购买」
+    adapter = DamaiAdapter()
+    snap = adapter.parse_snapshot(
+        "https://detail.damai.cn/item.htm?id=x",
+        jsondata={"priceRange": "¥220 - ¥580", "sellStartTime": 1764490800000},
+        dom={},
+        body_text="【北京】童漠男脱口秀专场 该渠道不支持购买 演出介绍",
+    )
+    assert snap.status == "NOT_ON_SALE"
+    assert snap.raw["status_source"] == "dom:该渠道不支持购买"
+    assert snap.raw["price_range"] == "¥220 - ¥580"   # 其他 JSON 字段照常可用
+
+
+def test_soldout_by_dom_signal_without_json():
+    adapter = DamaiAdapter()
+    snap = adapter.parse_snapshot(
+        "https://detail.damai.cn/item.htm?id=x",
+        jsondata=None, dom={}, body_text="缺货登记 缺货登记",
+    )
+    assert snap.status == "SOLD_OUT"
+    assert snap.raw["status_source"] == "dom:缺货登记"
+
+
+def test_page_404_returns_not_found():
+    adapter = DamaiAdapter()
+    snap = adapter.parse_snapshot(
+        "https://detail.damai.cn/item.htm?id=x",
+        jsondata=None, dom={}, page_gone=True,
+    )
+    assert snap.status == "NOT_FOUND"
+    assert snap.raw["status_source"] == "page_404"
+
+
 def test_seatmap_signal_no_overrides_yes():
     adapter = DamaiAdapter()
     dom = {"tier_rows": [], "seat_map_count": 1}
