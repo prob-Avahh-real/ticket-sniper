@@ -46,11 +46,68 @@ class PlatformAdapter(ABC):
     def match(self, url: str) -> bool:
         return any(p.search(url) for p in self.url_patterns)
 
-    def classify_kind(self, snapshot: EventSnapshot) -> SeatKind:
-        """默认按平台种类；TIER_ONLY 平台若场次有座位图则升级为 SEATMAP。"""
-        if snapshot.has_seatmap and self.default_kind in (SeatKind.TIER_ONLY, SeatKind.SEATMAP):
+    # ---- M1：真实页面采集（collect → classify_kind → transform → apply）----
+    async def collect(self, session, url: str) -> EventSnapshot:
+        """默认实现：通用 DOM 采集 + 推断解析。
+
+        平台有内嵌 JSON 或特殊结构时覆盖 collect / parse_snapshot（如 damai）。
+        session 是 BrowserSession（browser.py，playwright 可选依赖，延迟导入）。
+        """
+        from ..collector import dom_collect
+
+        page = await session.fetch(url)
+        dom = await dom_collect(page, self.selectors)
+        body_text = await page.inner_text("body")
+        return self.parse_snapshot(url, dom=dom, body_text=body_text)
+
+    def parse_snapshot(
+        self, url: str, *, jsondata: dict | None = None,
+        dom: dict | None = None, body_text: str = "",
+    ) -> EventSnapshot:
+        """默认解析：从 DOM 采集结果推断快照（纯函数，可无浏览器单测）。
+
+        状态推断只做粗分类；平台覆盖时可基于自己的结构化数据精确判定。
+        数据不足必须把原因写进 raw["warnings"]，不伪装成功。
+        """
+        dom = dom or {}
+        warnings: list[str] = []
+
+        def _first(key: str) -> str:
+            samples = dom.get(key, {}).get("samples", [])
+            return samples[0] if samples else ""
+
+        title = _first("event_title") or _first("onsale_status") or ""
+        status_text = " ".join(dom.get("onsale_status", {}).get("samples", []))
+        btn_text = _first("buy_button")
+        if any(k in status_text + btn_text for k in ("缺货", "售罄")):
+            status = "SOLD_OUT"
+        elif "预售" in status_text + btn_text:
+            status = "PRESALE"
+        elif any(k in status_text + btn_text for k in ("立即", "购票", "购买")):
+            status = "ON_SALE"
+        else:
+            status = "NOT_ON_SALE"
+            if not title:
+                warnings.append("collect 未取到任何文本（选择器失效或页面异常）")
+        tiers = [
+            {"tier_id": f"tier-{i}", "name": t, "note": ""}
+            for i, t in enumerate(dom.get("tier_buttons", {}).get("samples", []))
+        ]
+        has_seatmap = dom.get("seat_map_container", {}).get("count", 0) > 0
+        return EventSnapshot(
+            url=url, platform=self.name, kind=self.classify_kind_by_seatmap(has_seatmap),
+            title=title, status=status, tiers=tiers, has_seatmap=has_seatmap,
+            raw={"warnings": warnings, "dom": dom},
+        )
+
+    def classify_kind_by_seatmap(self, has_seatmap: bool) -> SeatKind:
+        """TIER_ONLY 平台若场次有座位图则升级 SEATMAP。"""
+        if has_seatmap and self.default_kind in (SeatKind.TIER_ONLY, SeatKind.SEATMAP):
             return SeatKind.SEATMAP
         return self.default_kind
+
+    def classify_kind(self, snapshot: EventSnapshot) -> SeatKind:
+        return self.classify_kind_by_seatmap(snapshot.has_seatmap)
 
     def describe(self) -> dict:
         return {

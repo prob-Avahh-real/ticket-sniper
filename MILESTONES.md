@@ -15,10 +15,27 @@
 
 **已知未做**：浏览器执行层（Playwright）、真实站点验证——所有 selectors 为占位配置，需实测校准。
 
-## M1 可演示 MVP（大麦单平台闭环）
+## M1 可演示 MVP（大麦单平台闭环）—— 进行中
 
-**交付物**：
-- Playwright 会话层：持久 profile、限频+随机延迟、`human_hook` 回调（验证码/支付 → 通知人工）
+**M1a 会话层 + 通用采集 + 大麦 selectors 校准（不依赖账号，已完成）**：
+- [x] `browser.py`：BrowserSession（持久 profile、限频+随机延迟、human_hook 协议、步骤日志）
+- [x] `collector.py`：通用采集 helper（内嵌 JSON 容错提取 + selectors 配置驱动 DOM 采集）
+- [x] 大麦真实页面 selectors 校准（2026-11-27，3 类状态页探针）：
+  - 票档行 `.select_right_list_item.sku_item`（`.skuname` 票档名、`span.notticket` 缺货标记）
+  - 内嵌 JSON：sellStartTime(ms)/buyBtnText/buyBtnStatus/performBases/priceRange/purchaseLimitation
+  - buyBtnStatus 映射：204=在售、91=缺货登记、100=渠道不支持、303=已下架（未知 code 不猜）
+  - 座位图信号：`a.seat__map` 入口 + 正文「支持自主选座/不支持选座」（不支持优先）
+- [x] `notify.py`：macOS 系统通知 + Server酱微信（SERVERCHAN_SENDKEY，未配置显式报 reason）
+- [x] CLI `observe <url> [--headed|--json|--no-prompt|--notify]`
+- [x] 测试：pytest 40 全绿（含大麦 3 个真实页面 fixtures 纯函数解析）；`-m live` 4 个真实浏览器闭环全过
+
+**M1b 大麦真实闭环（依赖用户账号，待输入）**：
+- [ ] 登录（持久 profile + 滑块人工确认）
+- [ ] 观演人预填（实名一票一证，任务创建强制预填）
+- [ ] 开售倒计时 → 到点刷新 → 选票档 → 提交订单（每单≤4 张红线）
+- [ ] 支付/短信验证恒人工确认（confirm_requires_human=True）
+
+**交付物（M1 完整范围）**：
 - 大麦观察闭环：演出页 collect → 开售提醒 → 票档/观演人预选 → 人工确认下单（或仅演练不下单）
 - 通知：系统通知 + 微信（Server酱/企业微信）
 - Flutter App 骨架：任务列表 + 开售倒计时 + 通知

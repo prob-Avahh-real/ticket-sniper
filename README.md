@@ -1,7 +1,8 @@
 # 🎫 Ticket Sniper — 全球脱口秀/演出抢票工具（内场优先）
 
 从第三方票务平台抢购全球脱口秀/演出门票，核心卖点：**内场优先选座策略**。
-原型阶段（M0）：策略引擎 + 平台识别 + 适配器骨架已可用；浏览器执行层在 M1。
+当前进度（M1 进行中）：策略引擎 + 平台识别 + 适配器骨架 + Playwright 会话层 + 大麦 selectors
+已校准（真实页面实测），CLI 可真实观察演出状态；登录下单闭环待用户账号。
 
 > 与 `ticket-hunter` 的区别：ticket-hunter 是自建「卖票平台」（卖家侧引擎+小程序）；
 > 本工程是「在别人平台上买票」的客户端（买家侧）。同域不同产品。
@@ -75,18 +76,28 @@
 ```bash
 cd ~/Projects/active/tools/ticket-sniper
 /opt/miniconda3/bin/python3 -m venv .venv
-.venv/bin/python -m pip install -e ".[dev]"
+.venv/bin/python -m pip install -e ".[dev,automation]"
 
-.venv/bin/python -m pytest                      # 测试全绿
+# 浏览器执行层（M1，需 Playwright）
+PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright \
+  .venv/bin/python -m playwright install chromium
+
+.venv/bin/python -m pytest                      # 测试全绿（40 用例）
 .venv/bin/python -m ticketsniper demo           # 内场策略演示
 .venv/bin/python -m ticketsniper matrix         # 平台矩阵
 .venv/bin/python -m ticketsniper classify <url> # 平台识别
 .venv/bin/python -m ticketsniper plan <url>     # 流程规划
+.venv/bin/python -m ticketsniper observe <detail.damai.cn/item.htm?id=…>  # M1：真实观察
+.venv/bin/python -m ticketsniper observe <url> --notify   # 观察 + macOS 系统通知
 ```
+
+`observe` 输出：平台/状态（在售·售罄·预售·未开售）、开售时间（本地时区）、票档列表、
+限购与实名要求、选座图有无；`--json` 输出完整快照。持久 profile 在 `~/.ticket-sniper/profiles/<平台>/`。
 
 ## 里程碑
 
-见 [MILESTONES.md](MILESTONES.md)：M0 原型（本轮）→ M1 大麦闭环 MVP → M2 多平台 Beta → M3 Release。
+见 [MILESTONES.md](MILESTONES.md)：M0 原型（已完成）→ M1 大麦闭环 MVP（M1a 会话层/采集/校准已完成；
+M1b 登录下单闭环待用户账号）→ M2 多平台 Beta → M3 Release。
 
 ## License
 

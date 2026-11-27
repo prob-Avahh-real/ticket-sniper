@@ -69,6 +69,92 @@ def _cmd_demo(_args):
     sys.exit(run())
 
 
+_STATUS_CN = {"ON_SALE": "在售", "SOLD_OUT": "售罄", "PRESALE": "预售", "NOT_ON_SALE": "未开售"}
+
+
+def _snapshot_summary(snap) -> str:
+    lines = [
+        f"平台: {snap.platform} | kind: {snap.kind.value}",
+        f"标题: {snap.title or '(空)'}",
+        f"状态: {snap.status}（{_STATUS_CN.get(snap.status, '未知')}）",
+    ]
+    if snap.onsale_time:
+        lines.append(f"开售: {snap.onsale_time:%Y-%m-%d %H:%M} ({snap.onsale_time.tzinfo})")
+    r = snap.raw
+    extras = []
+    if r.get("price_range"):
+        extras.append(f"价格: {r['price_range']}")
+    if r.get("purchase_limitation") is not None:
+        extras.append(f"限购: {r['purchase_limitation']} 张/单")
+    if r.get("need_real_name") is not None:
+        extras.append(f"实名: {'是' if r['need_real_name'] else '否'}")
+    if extras:
+        lines.append(" | ".join(extras))
+    lines.append(f"票档 ({len(snap.tiers)}):")
+    for t in snap.tiers:
+        note = t.get("note") or "在售"
+        name = t.get("name", "(无名)")
+        price = t.get("price")
+        price_txt = ""
+        if price is not None and f"{price:.0f}" != name:
+            price_txt = f" ¥{price:.0f}"
+        lines.append(f"  [{note}]{price_txt} {name}")
+    lines.append(f"选座图: {'有' if snap.has_seatmap else '无'}")
+    for w in r.get("warnings", []):
+        lines.append(f"[警告] {w}")
+    return "\n".join(lines)
+
+
+def _print_snapshot(snap) -> None:
+    print(_snapshot_summary(snap))
+
+
+async def _observe(args) -> int:
+    from .browser import BrowserSession, cli_human_hook
+    from .core.classify import classify
+    from .platforms import REGISTRY
+
+    c = classify(args.url)
+    if not c.ok:
+        print(c.reason)
+        return 1
+    assert c.platform and c.kind
+    adapter = REGISTRY[c.platform]
+    profile_dir = adapter.selectors.get("profile_dir")
+    async with BrowserSession(
+        headless=not args.headed,
+        profile_dir=profile_dir,
+        human_hook=cli_human_hook(args.no_prompt),
+    ) as session:
+        snap = await adapter.collect(session, args.url)
+        print("—— 浏览器步骤日志 ——")
+        print(session.dump_log())
+        print("—— 观察结果 ——")
+    if args.json:
+        import json
+        from dataclasses import asdict
+
+        print(json.dumps(asdict(snap), ensure_ascii=False, indent=2, default=str))
+    else:
+        _print_snapshot(snap)
+    if args.notify:
+        from .notify import default_notifier
+
+        r = default_notifier().send(
+            f"ticket-sniper 观察: {snap.title[:24] or snap.platform}",
+            _snapshot_summary(snap),
+        )
+        if not r.ok:
+            print(f"[通知失败] {r.reason}")
+    return 0
+
+
+def _cmd_observe(args):
+    import asyncio
+
+    return asyncio.run(_observe(args))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="ticket-sniper", description="全球脱口秀/演出抢票工具（原型）")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -78,12 +164,19 @@ def main(argv=None):
     pc.add_argument("url")
     pp = sub.add_parser("plan", help="URL → 平台识别 + 抢票流程规划")
     pp.add_argument("url")
+    po = sub.add_parser("observe", help="真实浏览器观察演出页（M1，Playwright）")
+    po.add_argument("url")
+    po.add_argument("--headed", action="store_true", help="有头模式（观察浏览器行为）")
+    po.add_argument("--json", action="store_true", help="输出完整快照 JSON")
+    po.add_argument("--no-prompt", action="store_true", help="无人值守：人工操作一律拒绝")
+    po.add_argument("--notify", action="store_true", help="通过系统通知发送观察摘要")
     args = p.parse_args(argv)
     return {
         "demo": _cmd_demo,
         "matrix": _cmd_matrix,
         "classify": _cmd_classify,
         "plan": _cmd_plan,
+        "observe": _cmd_observe,
     }[args.cmd](args)
 
 
