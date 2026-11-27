@@ -27,7 +27,9 @@
   - 座位图信号：`a.seat__map` 入口 + 正文「支持自主选座/不支持选座」（不支持优先）
 - [x] `notify.py`：macOS 系统通知 + Server酱微信（SERVERCHAN_SENDKEY，未配置显式报 reason）
 - [x] CLI `observe <url> [--headed|--json|--no-prompt|--notify]`
-- [x] 测试：pytest 40 全绿（含大麦 3 个真实页面 fixtures 纯函数解析）；`-m live` 4 个真实浏览器闭环全过
+- [x] 状态判定加固（2026-11-27）：DOM 文本信号兜底（JSON 字段收缩时按正文文案判定）、404 检测（NOT_FOUND）、`--json` 纯净 stdout（步骤日志走 stderr）
+- [x] CLI `watch <url> [--interval|--pre-window|--max-wait|--notify|--headed]`：开售监听循环（watcher.py，平台无关），状态变化/开售即通知，人工接管下单（不自动下单红线）
+- [x] 测试：pytest 53 全绿（含大麦 3 个真实页面 fixtures 纯函数解析、watcher 等待策略/循环、CLI 输出契约）；`-m live` 4 个真实浏览器闭环全过
 
 **M1b 大麦真实闭环（依赖用户账号，待输入）**：
 - [ ] 登录（持久 profile + 滑块人工确认）
@@ -36,7 +38,7 @@
 - [ ] 支付/短信验证恒人工确认（confirm_requires_human=True）
 
 **交付物（M1 完整范围）**：
-- 大麦观察闭环：演出页 collect → 开售提醒 → 票档/观演人预选 → 人工确认下单（或仅演练不下单）
+- 大麦观察闭环：演出页 collect → 开售提醒（`watch`）→ 票档/观演人预选 → 人工确认下单（或仅演练不下单）
 - 通知：系统通知 + 微信（Server酱/企业微信）
 - Flutter App 骨架：任务列表 + 开售倒计时 + 通知
 

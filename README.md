@@ -89,10 +89,14 @@ PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright \
 .venv/bin/python -m ticketsniper plan <url>     # 流程规划
 .venv/bin/python -m ticketsniper observe <detail.damai.cn/item.htm?id=…>  # M1：真实观察
 .venv/bin/python -m ticketsniper observe <url> --notify   # 观察 + macOS 系统通知
+.venv/bin/python -m ticketsniper watch <url> --notify     # M1：开售监听（状态变化/开售即通知，Ctrl-C 退出）
 ```
 
-`observe` 输出：平台/状态（在售·售罄·预售·未开售）、开售时间（本地时区）、票档列表、
-限购与实名要求、选座图有无；`--json` 输出完整快照。持久 profile 在 `~/.ticket-sniper/profiles/<平台>/`。
+`observe` 输出：平台/状态（在售·售罄·预售·未开售·已下架）、状态依据、开售时间（本地时区）、票档列表、
+限购与实名要求、选座图有无；`--json` 输出纯净完整快照（日志走 stderr，可直接管道）。持久 profile 在 `~/.ticket-sniper/profiles/<平台>/`。
+
+`watch` 持续轮询演出页：开售前自动待机到开售时刻（`--pre-window` 提前高频），状态变化（售罄→回流等）或开售立即通知，
+随后人工接管下单——本工具**不自动下单**。`--interval`/`--max-wait`（分钟，0=不限）可调。
 
 ## 里程碑
 
