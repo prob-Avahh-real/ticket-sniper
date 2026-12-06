@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "跨平台抢票工具：全球脱口秀/演出门票，内场优先座位策略引擎 + 平台适配器（原型阶段）"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = { text = "Apache-2.0" }
 dependencies = []
 
 [project.optional-dependencies]
